@@ -2,7 +2,7 @@ name: Renouveler le token Instagram
 
 on:
   schedule:
-    - cron: "0 3 1,15 * *"   # le 1er et le 15 de chaque mois
+    - cron: "0 3 * * 1"   # chaque lundi
   workflow_dispatch:
 
 jobs:

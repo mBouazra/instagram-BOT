@@ -65,7 +65,7 @@ def call(method, path, **params):
             code = err.get("code")
             transient = e.code >= 500 or code in (1, 2, 4, 17, 32, 613) or err.get("is_transient")
             if transient and attempt < 5:
-                wait = 30 * (2 ** attempt)
+                wait = min(60 * (2 ** attempt), 900)
                 print(f"  ⏳ limite/erreur temporaire ({code}), nouvel essai dans {wait}s")
                 time.sleep(wait)
                 continue
@@ -195,16 +195,26 @@ def ensure_videos(indexed):
     return errors
 
 
-def still_on_account(reel_id):
-    """Vérifie juste avant de publier que le Reel est toujours sur le compte (pas supprimé)."""
-    try:
-        call("GET", reel_id, fields="id")
-        return True
-    except RuntimeError as e:
-        msg = str(e).lower()
-        if "does not exist" in msg or "unsupported get request" in msg or "cannot be loaded" in msg:
-            return False
-        return True  # autre erreur : dans le doute on publie
+PUBLISH_GAP = 20  # secondes entre deux stories : Instagram bloque les publications trop rapides
+
+
+def publish(cid):
+    """Publie un conteneur. Attend s'il n'est pas prêt ou si Instagram demande de ralentir."""
+    for attempt in range(6):
+        try:
+            return call("POST", f"{USER_ID}/media_publish", creation_id=cid)
+        except RuntimeError as e:
+            msg = str(e).lower()
+            if attempt == 5:
+                raise
+            if "too many actions" in msg or "request limit" in msg:
+                wait = 180 * (attempt + 1)
+                print(f"  ⏳ Instagram demande de ralentir, pause de {wait // 60} min…")
+            elif "not ready" in msg or "not available" in msg or "being processed" in msg:
+                wait = 30
+            else:
+                raise
+            time.sleep(wait)
 
 
 def create_container(item):
@@ -278,8 +288,14 @@ def main():
     errors = ensure_videos(indexed)
     ready = [(i, r) for i, r in indexed if r["id"] not in errors]
     print(f"📤 Envoi de {len(ready)} stories à Instagram…")
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        containers = dict(zip([r["id"] for _, r in ready], pool.map(create_container, ready)))
+    containers = {}
+    for item in ready:
+        containers[item[1]["id"]] = create_container(item)
+        time.sleep(2)
+    print("⏳ Traitement des vidéos par Instagram…")
+    time.sleep(90)
+    # Articles vendus : on relit la liste des Reels juste avant de publier
+    still_there = {r["id"] for r in list_reels()}
 
     # 2) Publier dans l'ordre
     posted, failed = 0, 0
@@ -296,20 +312,13 @@ def main():
                 print(f"  ❌ #{idx} {reel_id} : {err}")
                 failed += 1
             continue
-        try:
-            info = wait_container(cid)
-        except RuntimeError as e:
-            info = {"status_code": "ERROR", "status": str(e)}
-        if info.get("status_code") != "FINISHED":
-            print(f"  ❌ #{idx} {reel_id} : traitement Instagram {info.get('status_code')} "
-                  f"{info.get('status', '')}")
-            failed += 1
-            continue
-        if not still_on_account(reel_id):
+        if reel_id not in still_there:
             print(f"  🗑️  #{idx} {reel_id} : Reel supprimé du compte (article vendu ?), story non publiée")
             continue
+        if posted:
+            time.sleep(PUBLISH_GAP)
         try:
-            call("POST", f"{USER_ID}/media_publish", creation_id=cid)
+            publish(cid)
         except RuntimeError as e:
             print(f"  ❌ #{idx} {reel_id} : publication refusée — {e}")
             failed += 1

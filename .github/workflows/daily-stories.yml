@@ -19,6 +19,10 @@ on:
         description: "Diagnostic sur 1 vidéo (ne publie rien)"
         type: boolean
         default: false
+      lister:
+        description: "Lister les Reels vus par le bot (ne publie rien)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -42,7 +46,7 @@ jobs:
 
       - name: Vérifier s'il faut publier
         id: check
-        if: ${{ !inputs.dry_run && !inputs.diag }}
+        if: ${{ !inputs.dry_run && !inputs.diag && !inputs.lister }}
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           FORCE: ${{ inputs.force && '1' || '0' }}
@@ -50,24 +54,25 @@ jobs:
         run: python -u post_stories.py
 
       - name: Récupérer les vidéos déjà converties
-        if: ${{ steps.check.outputs.run == 'true' || inputs.dry_run || inputs.diag }}
+        if: ${{ steps.check.outputs.run == 'true' || inputs.dry_run || inputs.diag || inputs.lister }}
         uses: actions/checkout@v4
         with:
           ref: gh-pages
           path: site
 
       - name: Installer ffmpeg
-        if: ${{ steps.check.outputs.run == 'true' || inputs.dry_run || inputs.diag }}
+        if: ${{ steps.check.outputs.run == 'true' || inputs.dry_run || inputs.diag || inputs.lister }}
         run: which ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
 
       - name: Publier les stories
-        if: ${{ steps.check.outputs.run == 'true' || inputs.dry_run || inputs.diag }}
+        if: ${{ steps.check.outputs.run == 'true' || inputs.dry_run || inputs.diag || inputs.lister }}
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ vars.IG_USER_ID }}
           FORCE: ${{ inputs.force && '1' || '0' }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           DIAG: ${{ inputs.diag && '1' || '0' }}
+          LIST: ${{ inputs.lister && '1' || '0' }}
         run: python -u post_stories.py
 
       - name: Mémoriser la date de publication

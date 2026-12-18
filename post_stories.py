@@ -245,15 +245,14 @@ def main():
 
     if LIST:  # liste des Reels tels qu'Instagram les donne au bot
         page, params, n = None, {"fields": "id,media_product_type,is_shared_to_feed,permalink,"
-                                 "timestamp,caption,media_url", "limit": 100}, 0
+                                 "timestamp,caption,media_url,media_type", "limit": 100}, 0
         while True:
             page = call("GET", f"{USER_ID}/media", **params)
             for m in page.get("data", []):
-                if m.get("media_product_type") != "REELS":
-                    continue
                 n += 1
                 cap = (m.get("caption") or "").replace("\n", " ")[:40]
-                print(f"{n:>3} | {m['id']} | feed={m.get('is_shared_to_feed')} | "
+                print(f"{n:>3} | {m.get('media_product_type')}/{m.get('media_type')} | {m['id']} | "
+                      f"feed={m.get('is_shared_to_feed')} | "
                       f"{m['timestamp'][:10]} | fichier={'oui' if m.get('media_url') else 'non'} | "
                       f"{m.get('permalink')} | {cap}")
             nxt = page.get("paging", {}).get("next")

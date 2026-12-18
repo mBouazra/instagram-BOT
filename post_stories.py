@@ -101,6 +101,9 @@ def list_reels():
         params["after"] = urllib.parse.parse_qs(urllib.parse.urlparse(nxt).query)["after"][0]
     # tri stable : les éléments d'un carrousel gardent leur ordre
     items.sort(key=lambda m: m["timestamp"], reverse=CONFIG.get("order") == "newest_first")
+    # publications à mettre en tête (config.json → "first"), dans l'ordre indiqué
+    first = [str(x) for x in CONFIG.get("first", [])]
+    items.sort(key=lambda m: first.index(m["post"]) if m["post"] in first else len(first))
     return items
 
 

@@ -4,7 +4,7 @@ on:
   schedule:
     # Plusieurs essais par après-midi (heures UTC) : GitHub saute souvent des créneaux.
     # Le script vérifie l'heure de Paris et ne publie qu'une fois par jour.
-    - cron: "17,47 12-20 * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       force:

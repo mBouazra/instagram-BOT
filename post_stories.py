@@ -305,7 +305,7 @@ def main():
         elif now < ready_at:
             reason = (f"⏳ Les stories d'hier ({last_dt:%d/%m %H:%M}) sont encore en ligne, "
                       f"prochaine fournée après {ready_at:%H:%M}.")
-        elif now.hour < CONFIG["post_hour"]:
+        elif now.hour < CONFIG["post_hour"] and now < ready_at + timedelta(hours=2):
             reason = f"🕗 Il est {now:%H:%M} à Paris, publication prévue à {CONFIG['post_hour']}h."
         if CHECK:  # vérification rapide avant d'installer ffmpeg
             with open(os.environ["GITHUB_OUTPUT"], "a") as f:

@@ -79,10 +79,13 @@ def call(method, path, **params):
 
 
 def list_reels():
-    reels, params = [], {"fields": "id,media_product_type,media_url,timestamp", "limit": 100}
+    reels, params = [], {"fields": "id,media_product_type,media_url,timestamp,is_shared_to_feed",
+                         "limit": 100}
     while True:
         page = call("GET", f"{USER_ID}/media", **params)
-        reels += [m for m in page.get("data", []) if m.get("media_product_type") == "REELS"]
+        # seulement les Reels visibles sur le profil (pas ceux retirés de la grille / hors fil)
+        reels += [m for m in page.get("data", []) if m.get("media_product_type") == "REELS"
+                  and m.get("is_shared_to_feed") is not False]
         nxt = page.get("paging", {}).get("next")
         if not nxt:
             break

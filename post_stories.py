@@ -79,19 +79,29 @@ def call(method, path, **params):
 
 
 def list_reels():
-    reels, params = [], {"fields": "id,media_product_type,media_url,timestamp,is_shared_to_feed",
-                         "limit": 100}
+    """Éléments à poster en story, dans l'ordre : chaque Reel visible sur le profil, et chaque
+    photo/vidéo des carrousels (un élément = une story). Les simples photos sont ignorées."""
+    items, params = [], {"fields": "id,media_product_type,media_type,media_url,timestamp,"
+                                   "is_shared_to_feed", "limit": 100}
     while True:
         page = call("GET", f"{USER_ID}/media", **params)
-        # seulement les Reels visibles sur le profil (pas ceux retirés de la grille / hors fil)
-        reels += [m for m in page.get("data", []) if m.get("media_product_type") == "REELS"
-                  and m.get("is_shared_to_feed") is not False]
+        for m in page.get("data", []):
+            if m.get("media_product_type") == "REELS":
+                # seulement les Reels visibles sur le profil (pas ceux retirés de la grille)
+                if m.get("is_shared_to_feed") is not False:
+                    items.append({**m, "post": m["id"], "kind": "video"})
+            elif m.get("media_type") == "CAROUSEL_ALBUM":
+                kids = call("GET", f"{m['id']}/children", fields="id,media_type,media_url")
+                for k in kids.get("data", []):
+                    items.append({**k, "post": m["id"], "timestamp": m["timestamp"],
+                                  "kind": "video" if k.get("media_type") == "VIDEO" else "image"})
         nxt = page.get("paging", {}).get("next")
         if not nxt:
             break
         params["after"] = urllib.parse.parse_qs(urllib.parse.urlparse(nxt).query)["after"][0]
-    reels.sort(key=lambda m: m["timestamp"], reverse=CONFIG.get("order") == "newest_first")
-    return reels
+    # tri stable : les éléments d'un carrousel gardent leur ordre
+    items.sort(key=lambda m: m["timestamp"], reverse=CONFIG.get("order") == "newest_first")
+    return items
 
 
 def wait_container(cid, timeout=300):
@@ -130,12 +140,27 @@ def reencode(src, dest):
     return dest
 
 
+def image_story(src, dest):
+    """Photo au format story 1080x1920 : photo entière au centre, fond flouté."""
+    subprocess.run([
+        "ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-filter_complex",
+        "[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,boxblur=30:3[bg];[b]scale=1080:1920:force_original_aspect_ratio=decrease"
+        "[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuvj420p",
+        "-frames:v", "1", "-q:v", "2", str(dest)], check=True)
+    return dest
+
+
+def _ext(reel):
+    return "jpg" if reel.get("kind") == "image" else "mp4"
+
+
 def video_file(reel):
-    return SITE / "v" / f"{reel['id']}.mp4"
+    return SITE / "v" / f"{reel['id']}.{_ext(reel)}"
 
 
 def video_url(reel):
-    return f"{PAGES_URL}/v/{reel['id']}.mp4"
+    return f"{PAGES_URL}/v/{reel['id']}.{_ext(reel)}"
 
 
 def convert(item):
@@ -145,8 +170,8 @@ def convert(item):
     if not source:
         return "pas de fichier fourni par Instagram → ajoute-le dans video_urls"
     try:
-        raw = download(source, WORK / f"{idx}_raw.mp4")
-        reencode(raw, video_file(reel))
+        raw = download(source, WORK / f"{idx}_raw.{_ext(reel)}")
+        (image_story if reel.get("kind") == "image" else reencode)(raw, video_file(reel))
         print(f"  🎬 #{idx} convertie")
         return None
     except Exception as e:
@@ -224,8 +249,9 @@ def publish(cid):
 def create_container(item):
     idx, reel = item
     try:
+        key = "image_url" if reel.get("kind") == "image" else "video_url"
         return call("POST", f"{USER_ID}/media", media_type="STORIES",
-                    video_url=video_url(reel))["id"], None
+                    **{key: video_url(reel)})["id"], None
     except Exception as e:
         return None, str(e)
 
@@ -262,7 +288,7 @@ def main():
         return
 
     if DIAG:
-        reel = next(r for r in list_reels() if r.get("media_url"))
+        reel = next(r for r in list_reels() if r.get("media_url") and r["kind"] == "video")
         print(f"🔍 Test sur le Reel {reel['id']} (rien ne sera publié)")
         err = ensure_videos([(0, reel)]).get(reel["id"])
         cid, err = (None, err) if err else create_container((0, reel))
@@ -317,7 +343,7 @@ def main():
     print("⏳ Traitement des vidéos par Instagram…")
     time.sleep(90)
     # Articles vendus : on relit la liste des Reels juste avant de publier
-    still_there = {r["id"] for r in list_reels()}
+    still_there = {r["post"] for r in list_reels()}
 
     # 2) Publier dans l'ordre
     posted, failed = 0, 0
@@ -334,7 +360,7 @@ def main():
                 print(f"  ❌ #{idx} {reel_id} : {err}")
                 failed += 1
             continue
-        if reel_id not in still_there:
+        if reel["post"] not in still_there:
             print(f"  🗑️  #{idx} {reel_id} : Reel supprimé du compte (article vendu ?), story non publiée")
             continue
         if posted:
